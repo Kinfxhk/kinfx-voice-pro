@@ -4,4 +4,5 @@ vendor/
 *.dSYM/
 *.plugin/
 *.png
+!docs/screenshots/*.png
 .DS_Store
