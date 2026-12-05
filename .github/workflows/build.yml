@@ -1,0 +1,37 @@
+name: Build & Test (macOS Apple Silicon)
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+
+jobs:
+  build-macos:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install dependencies (SIMDe & OBS Studio)
+        run: |
+          brew install simde
+          brew install --cask obs
+
+      - name: Fetch OBS SDK headers & RNNoise sources
+        run: ./scripts/setup_deps.sh
+
+      - name: Run DSP + Apple ANE Unit Tests
+        run: make test
+
+      - name: Build KinFxVoicePro.plugin bundle
+        run: make
+
+      - name: Package plugin artifact
+        run: |
+          cd build
+          zip -r KinFxVoicePro-macOS-arm64.zip KinFxVoicePro.plugin
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: KinFxVoicePro-macOS-arm64
+          path: build/KinFxVoicePro-macOS-arm64.zip

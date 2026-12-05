@@ -1,0 +1,7 @@
+build/
+vendor/
+*.o
+*.dSYM/
+*.plugin/
+*.png
+.DS_Store
