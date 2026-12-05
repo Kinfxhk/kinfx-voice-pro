@@ -1,77 +1,175 @@
+<div align="center">
+
 # KinFx Voice Pro
 
-**Native macOS Apple Silicon (`arm64`) Broadcast Vocal Processor & Standalone Studio Panel for OBS Studio (30–33+).**  
-**專為 macOS Apple Silicon 與 OBS Studio 打造的原生廣播級 AI 人聲處理插件＋獨立控制面板（支援繁體中文 / English 即時切換）。**
+**Native macOS Apple Silicon (`arm64`) Broadcast Vocal Processor & Standalone Studio Panel for OBS Studio**  
+**專為 macOS Apple Silicon 與 OBS Studio 打造的原生廣播級 AI 人聲處理插件＋獨立控制面板（繁體中文 / English）**
+
+[![Build & Test (macOS Apple Silicon)](https://github.com/Kinfxhk/kinfx-voice-pro/actions/workflows/build.yml/badge.svg)](https://github.com/Kinfxhk/kinfx-voice-pro/actions/workflows/build.yml)
+![Platform](https://img.shields.io/badge/macOS-14.0%2B%20Apple%20Silicon-0A84FF)
+![OBS](https://img.shields.io/badge/OBS%20Studio-30%20--%2033%2B-302E31)
+![License](https://img.shields.io/badge/License-GPL--2.0--or--later-green)
+
+[English](#-english-documentation) · [繁體中文說明](#-繁體中文說明) · [Parameter Guide](#-complete-settings--parameter-reference) · [Presets](#-built-in-scene-presets) · [Build & Install](#-installation--build)
+
+</div>
 
 ---
 
-## English Overview
+## 📸 Live Studio Screenshots / 實機面板截圖
 
-`KinFx Voice Pro` is a zero-Qt-conflict native Cocoa (`NSPanel`) + C/ObjC++ `libobs` audio filter plugin built for creators, podcasters, and streamers on Apple Silicon Macs (including audio interfaces like **Audient iD14**).
+### Pro Rack Mode (English & 繁體中文)
 
-### Key Features
-- **Dual-Mode Interface (`Quick` / `Pro Rack`)**:
-  - **Quick Mode**: 4 one-click scene presets, 3 essential sliders (Denoise, Target Loudness, Limiter Ceiling), and quick toggles (Single-mic Left-Only Ch1 fix & Broadcast Vocal Polish).
-  - **Pro Rack**: Full 3-column hardware-style studio console with 6 DSP stages, **A/B instant compare**, and **3 persistent user memory slots**.
-- **Bilingual Live Switching (`繁中 | EN`)**: Auto-detects macOS system language on first run and lets you toggle Chinese / English live in the panel.
-- **Triple AI Denoise & De-Reverb Engine**:
-  - `RNNoise`: Ultra-low-latency CPU speech denoising.
-  - `Apple Neural Engine (AUSoundIsolation)`: macOS built-in hardware-accelerated voice isolation & room de-reverb (macOS 14+, `HighQualityVoice` on macOS 15+).
-  - `Hybrid`: Apple Neural Engine cascaded into RNNoise for noisy rooms.
-- **3-Band Broadcast Vocal EQ & Dynamic De-Esser**: `180 Hz` warmth, `350 Hz` boxiness/mud cut, `3.5 kHz` vocal presence, plus `5.5–8.5 kHz` sibilance control.
-- **ITU-R BS.1770-4 Silence-Freeze Auto Gain (AGC)**: Smoothly boosts quiet speech and tames loud bursts without pumping background room noise during pauses.
-- **3 ms Lookahead True-Peak Limiter**: Zero-overshoot brickwall ceiling (`-6.0` to `-0.1 dBTP`).
-- **BGM Auto-Ducking Companion Filter**: One-click attach `KinFx BGM Auto-Ducking` to any desktop/music track so music smoothly ducks `-8 dB` while you speak.
-- **30fps Broadcast Metering & 3s Rolling Waveform Scope**: Live Input/Output Peak, bidirectional Auto Gain meter, Limiter GR, AI VAD, LUFS readout, and raw-vs-processed waveform envelope.
+| English (`Pro Rack`) | 繁體中文（`專業模式`） |
+| :---: | :---: |
+| ![KinFx Voice Pro Rack English](docs/screenshots/pro-rack-en.png) | ![KinFx Voice Pro 專業模式 繁體中文](docs/screenshots/pro-rack-zh.png) |
 
-### Requirements & Build
-- macOS 14.0+ (Apple Silicon `arm64`, macOS 15+ recommended for Apple ANE High-Quality Voice mode)
-- OBS Studio installed at `/Applications/OBS.app`
-- Xcode Command Line Tools & Homebrew (`simde`)
+### Quick Mode — Beginner-Friendly 3-Step Workflow (`簡易模式`)
+
+| English (`Quick Mode`) | 繁體中文（`簡易模式`） |
+| :---: | :---: |
+| ![KinFx Voice Pro Quick Mode English](docs/screenshots/quick-mode-en.png) | ![KinFx Voice Pro 簡易模式 繁體中文](docs/screenshots/quick-mode-zh.png) |
+
+---
+
+## 🌐 English Documentation
+
+**KinFx Voice Pro** is a zero-Qt-conflict native Cocoa (`NSPanel`) + C/ObjC++ `libobs` audio filter plugin engineered for creators, podcasters, and live streamers on Apple Silicon Macs (including USB audio interfaces such as the **Audient iD14**).
+
+### Why KinFx Voice Pro?
+- **Zero Qt ABI Crashes**: OBS 33.x ships its own Qt 6.11 runtime. KinFx Voice Pro stays 100% pure C `libobs` + native macOS AppKit, loading in **~0.24 ms** with zero external Homebrew runtime dependencies.
+- **Two Modes, One Engine**:
+  - **Quick Mode**: 4 one-click scene presets, 3 essential sliders (AI Denoise, Target Loudness, Limiter Ceiling), and 2 quick toggles (Fix single-mic left-only input + Broadcast Vocal Polish).
+  - **Pro Rack**: All 6 DSP stages exposed side-by-side in a 3-column studio console, with **A/B instant blind comparison**, **3 persistent user memory slots**, and **1-click BGM Auto-Ducking**.
+- **Bilingual Live Toggle (`繁中 | EN`)**: Auto-detects macOS system language on first run and switches all UI labels, presets, meters, and scope legends live without restarting OBS.
+- **Apple Silicon Native Acceleration**:
+  - **Apple Neural Engine (`AUSoundIsolation`)**: Direct `AudioToolbox` hardware-accelerated voice isolation & room de-reverb (`HighQualityVoice` on macOS 15+, automatic fallback on macOS 14).
+  - **SIMD / Accelerate**: Lock-free 30fps telemetry, ITU-R BS.1770-4 K-Weighting loudness measurement, and 3 ms lookahead true-peak limiting.
+
+---
+
+## 🇭🇰 繁體中文說明
+
+**KinFx Voice Pro** 係專為 macOS Apple Silicon（Mac Studio / MacBook Pro）與專業錄音介面（例如 **Audient iD14**）打造的原生 OBS Studio 廣播級人聲處理插件。
+
+### 核心亮點
+- **完全避開 Qt 衝突**：純 C `libobs` + 原生 Cocoa 深色浮動視窗，載入僅約 **0.24 ms**，唔會因 OBS 更新 Qt 版本而閃退。
+- **新手「簡易模式」＋ 高手「專業模式」雙分層**：
+  - **簡易模式**：4 大場景一鍵套用，只留最核心 3 條滑桿，加埋一鍵修復 **Audient iD14 單支咪只得左聲道** 問題。
+  - **專業模式**：三欄 6 模組完整曝光，支援 **A/B 即時盲聽對比**、**3 組自訂記憶檔位**、同埋 **一鍵連結 BGM 自動閃避**。
+- **繁體中文／English 即時切換**：頂部工具列直接切換語言並自動儲存偏好。
+- **發揮 Mac Studio 內建效能**：支援 macOS 原生 **Apple Neural Engine（`AUSoundIsolation`）** 強效去回音與人聲分離，可單獨使用或同低延遲 **RNNoise** 雙引擎串聯。
+
+---
+
+## 🎛 Complete Settings & Parameter Reference
+
+### Top Toolbar & Live Metering (`頂部控制列與實時錶頭`)
+
+| Control | Function / 功能說明 |
+| :--- | :--- |
+| **Target / 處理目標** | Select which OBS mic/audio source instance to edit / 選擇要控制嘅麥克風實例 |
+| **+ Attach to Source / 加到音訊來源** | One-click attach `KinFx Voice Pro` filter to any OBS audio source / 一鍵將濾鏡加到現有音訊來源 |
+| **Quick \| Pro Rack / 簡易 \| 專業模式** | Switch between beginner 3-step view and 6-module studio console / 切換簡易或專業工作站 |
+| **A \| B** | Instant blind A/B comparison between two parameter snapshots / 即時切換兩組設定作對比 |
+| **Pin / 置頂** | Keep floating panel above OBS and other windows / 保持視窗置頂 |
+| **Bypass** | Hardware-style clean bypass for instant raw vs processed comparison / 一鍵旁路比較原聲 |
+| **User Slot 1–3 + Save/Load** | Persist custom parameter presets to `~/Library/Application Support/KinFxVoicePro/user_presets.json` |
+| **繁中 \| EN** | Live bilingual UI switcher (saved in `ui_prefs.json`) / 即時切換繁中或英文介面 |
+| **30fps Meter Strip + 3s Scope** | Displays `IN PEAK`, `OUT PEAK`, bidirectional `AUTO GAIN`, `LIMITER GR`, `AI VOICE VAD · DE-ESS`, `LUFS · Engine · SampleRate`, and a 3-second raw (gray) vs processed (teal) waveform envelope with target/ceiling dashed guides |
+
+---
+
+### DSP Signal Chain (`6 階段訊號處理流程`)
+
+```
+Audio In ─▶ [1. Routing & HPF] ─▶ [2. AI Denoise & Gate] ─▶ [3. 3-Band EQ & De-Esser] ─▶ [4. BS.1770 AGC] ─▶ [5. 3ms Limiter] ─▶ Audio Out
+                                          │                                                       │
+                                          └─(Voice Activity)──▶ [Companion Filter: KinFx BGM Auto-Ducking on Music Track]
+```
+
+#### 1. Input Routing & High-Pass Filter (`輸入路由與高通濾波`)
+- **Route / 聲道**:
+  - `Stereo (Original)`: Keep original L/R channels.
+  - `Ch1 -> Dual Mono (iD14)`: Mirrors Channel 1 to both L and R — fixes single XLR mic plugged into Audient iD14 Input 1 playing only on the left ear.
+  - `Ch2 -> Dual Mono`: Mirrors Channel 2 to both L and R.
+  - `L+R Mono Sum`: Sums L+R equally into dual mono.
+- **Input Pre-Gain Trim** (`-12.0` to `+18.0 dB`): Adjusts gain before AI denoising & dynamics.
+- **High-Pass Filter (HPF)** (`Off` / `0–150 Hz`): Removes desk bumps, AC rumble, and sub-bass plosives (recommended: `80 Hz`).
+
+#### 2. Broadcast Vocal EQ — 3-Band (`廣播人聲 3 段 EQ`)
+- **Low Warmth (`180 Hz`)** (`-6.0` to `+9.0 dB`): Adds chest warmth and vocal body.
+- **Boxiness / Mud Cut (`350 Hz`)** (`-9.0` to `+6.0 dB`): Cuts nasal/boxy room resonance (`-2.0 dB` default cleans up small untreated rooms).
+- **Vocal Presence (`3.5 kHz`)** (`-6.0` to `+9.0 dB`): Boosts speech intelligibility and crispness without harshness.
+
+#### 3. AI Denoise & Smooth Noise Gate (`AI 降噪與語音降噪門`)
+- **AI Engine / 降噪引擎**:
+  - `RNNoise (Low-Latency CPU)`: Ultra-fast neural noise suppressor for fans, keyboards, and hiss.
+  - `Apple Neural Engine (De-Reverb)`: Uses macOS `AUSoundIsolation` on the Apple Neural Engine — dramatically reduces room echo/reverb and background chatter.
+  - `Hybrid Dual-Engine`: Cascades Apple Neural Engine into RNNoise for maximum cleanup in challenging environments.
+- **Denoise Mix (Wet/Dry)** (`0%–100%`): Blends clean dry voice back in (`75%–90%` preserves natural timbre).
+- **Smooth Noise Gate** (`-70` to `-25 dBFS`): Soft-knee downward expansion during silence (`-54 dBFS` default).
+
+#### 4. Dynamic De-Esser & BGM Auto-Ducking (`動態去齒音與背景音樂閃避`)
+- **Dynamic De-Esser** (`0%–100%`): Targets `5.5–8.5 kHz` sibilance spikes (`s` / `sh` / `ch` / Cantonese `c/s/z`) only when sibilant energy exceeds vocal body, keeping voice airy without lisping.
+- **+ Attach BGM Ducking to Track**: One-click adds the companion `KinFx BGM Auto-Ducking` filter to any Desktop Audio / Music track in OBS. Whenever you speak, BGM smoothly ducks by `-8 dB` (customizable `-1` to `-20 dB`, attack/release adjustable in OBS filter properties).
+
+#### 5. BS.1770 Silence-Freeze Auto Gain (`BS.1770 智能自動音量平衡`)
+- Measures true **ITU-R BS.1770-4** K-weighted loudness (`LUFS`).
+- **Target Loudness** (`-24.0` to `-10.0 LUFS`): Automatically boosts quiet speaking and pulls down loud passages toward your target (`-16.0 LUFS` for YouTube, `-14.5 LUFS` for streaming/late-night).
+- **Max Auto Boost** (`0` to `+24 dB`) & **Max Auto Cut** (`0` to `-18 dB`): Caps maximum gain swing.
+- **Silence Freeze Gate** (`-65` to `-30 dBFS`): Freezes AGC gain when you pause speaking so room noise never pumps up between sentences.
+- **Speed**: `Smooth (Slow)` / `Broadcast (Standard)` / `Responsive (Fast)`.
+
+#### 6. Lookahead True-Peak Limiter (`前瞻峰值防爆限制器`)
+- **3 ms Lookahead Buffer**: Prevents transient overshoots before they happen — guaranteed zero clipping even during sudden shouts or laughter.
+- **Ceiling** (`-6.0` to `-0.1 dBTP`, default `-1.0 dBTP`) & **Release Time** (`20–300 ms`).
+
+---
+
+## 🎯 Built-in Scene Presets
+
+| Preset / 場景預設 | AI Engine | Denoise | Target LUFS | Boost / Cut | Ceiling | Best For / 適用場景 |
+| :--- | :--- | :---: | :---: | :---: | :---: | :--- |
+| **YouTube Vocal (Audient iD14)** | RNNoise / ANE | 85% | `-16.0 LUFS` | `+14 / -12 dB` | `-1.0 dBTP` | YouTube commentary, tutorials, studio desk mics |
+| **Quiet Late-Night (+20dB Dual AI)** | Hybrid (ANE + RNN) | 90% | `-14.5 LUFS` | `+20 / -12 dB` | `-1.0 dBTP` | Whispering/low voice late at night without background hiss |
+| **Live Stream Anti-Peak** | RNNoise | 75% | `-15.0 LUFS` | `+12 / -15 dB` | `-1.0 dBTP` | Gaming & reactive live streams with fast loudness control |
+| **Studio Podcast Warm Vocal** | RNNoise | 65% | `-16.0 LUFS` | `+10 / -10 dB` | `-1.5 dBTP` | Treated rooms, warm chesty presence (`+2.5 dB` @ 180 Hz) |
+| **Clean Bypass** | Off | 0% | Off | `0 dB` | Off | Unprocessed raw passthrough |
+
+---
+
+## 🚀 Installation & Build
+
+### Option A: Download Prebuilt Artifact (CI)
+Download the latest `KinFxVoicePro-macOS-arm64.zip` artifact from [**GitHub Actions**](https://github.com/Kinfxhk/kinfx-voice-pro/actions), unzip `KinFxVoicePro.plugin` into:
+```bash
+~/Library/Application Support/obs-studio/plugins/KinFxVoicePro.plugin
+```
+If macOS Gatekeeper flags a downloaded unsigned bundle, remove quarantine once:
+```bash
+xattr -dr com.apple.quarantine ~/Library/Application\ Support/obs-studio/plugins/KinFxVoicePro.plugin
+```
+
+### Option B: Build from Source (Recommended)
+**Requirements:** macOS 14.0+ (Apple Silicon `arm64`), OBS Studio installed at `/Applications/OBS.app`, Xcode Command Line Tools, and Homebrew (`simde`).
 
 ```bash
 git clone https://github.com/Kinfxhk/kinfx-voice-pro.git
 cd kinfx-voice-pro
-./scripts/setup_deps.sh
-make test
-make install
+./scripts/setup_deps.sh   # Fetches sparse OBS 33.0.3 headers & RNNoise + checks simde
+make test                 # Runs DSP, Silence-Freeze AGC, Apple ANE & Ducking unit tests
+make install              # Builds & ad-hoc signs KinFxVoicePro.plugin into OBS plugins folder
 ```
 
-Restart OBS Studio (`⌘Q` and reopen), then open **Tools → KinFx Voice Pro — Studio Panel (控制面板)** or add **KinFx Voice Pro** to any audio source's Filters.
+Quit OBS completely (`⌘Q`) and reopen it, then open:
+- **Tools → KinFx Voice Pro — Studio Panel (控制面板)**
+- Or right-click your Mic source → **Filters** → **`+`** → **KinFx Voice Pro**
+
+> **Audient iD14 Sample Rate Tip:** macOS often defaults the iD14 to `44.1 kHz` while OBS defaults to `48 kHz`. KinFx Voice Pro automatically handles `44.1 kHz` / `48 kHz` / `96 kHz` dynamically, and you can enable **`Ch1 -> Dual Mono (iD14)`** in one click if your mic is only on Input 1.
 
 ---
 
-## 繁體中文說明
+## 📄 License
 
-`KinFx Voice Pro` 係專為 macOS Apple Silicon（Mac Studio / MacBook Pro）與專業錄音介面（例如 **Audient iD14**）打造的原生 OBS Studio 廣播級人聲處理插件，採用純 C `libobs` 與原生 Cocoa/AppKit 獨立深色面板，完全避開 OBS 內建 Qt 版本衝突。
-
-### 核心功能
-- **新手「簡易模式」／高手「專業模式」雙介面**：
-  - **簡易模式**：4 個錄音場景一鍵套用（YouTube 講解、深夜細聲錄片、激情直播防爆音、Podcast 暖厚人聲）＋ 核心 3 條滑桿 ＋ 一鍵修復 `Audient iD14` 單支咪只得左聲道問題。
-  - **專業模式**：3 欄 6 模組 Studio Rack，支援 **A/B 即時盲聽對比** 及 **3 組自訂記憶檔位**。
-- **即時繁體中文／English 雙語切換**：面板內置 `[繁中 | EN]` 按鈕，無須重開 OBS 即時切換並自動記憶。
-- **三引擎 AI 降噪與去回音**：
-  - `RNNoise`：超低延遲本地運算。
-  - `Apple Neural Engine`：直接調用 macOS 內建 `AUSoundIsolation` 硬體神經網絡引擎，強力去除風扇聲與房間回音。
-  - `雙引擎串聯`：Apple Neural + RNNoise 雙重淨化。
-- **廣播人聲 3-Band EQ & 粵語動態去齒音（De-Esser）**：柔化高頻刺耳齒音並保留人聲厚度與穿透力。
-- **ITU-R BS.1770 智能自動音量平衡（Silence-Freeze AGC）**：細聲講嘢自動拉高、大聲叫喊自動壓平，講停時鎖死增益唔會拉高底噪。
-- **3ms 前瞻防爆音限制器（Lookahead Limiter）**＋ **BGM 音樂自動閃避（Auto-Ducking）**：一鍵套用落音樂軌，一講嘢背景音樂自動壓低 `-8 dB`。
-
-### 安裝與編譯步驟
-需要 macOS 14+（Apple Silicon）、已安裝 `/Applications/OBS.app` 及 Xcode Command Line Tools：
-
-```bash
-git clone https://github.com/Kinfxhk/kinfx-voice-pro.git
-cd kinfx-voice-pro
-./scripts/setup_deps.sh
-make test
-make install
-```
-
-安裝完成後，按 `⌘Q` 完全結束並重開 OBS Studio，即可於 **「工具 → KinFx Voice Pro — Studio Panel (控制面板)」** 開啟獨立面板，或於麥克風濾鏡加入 **KinFx Voice Pro**。
-
----
-
-## License
-GNU General Public License v2.0 or later (`GPL-2.0-or-later`).
+GNU General Public License v2.0 or later (`GPL-2.0-or-later`). Links against OBS `libobs` (`GPLv2+`) and embeds RNNoise (`BSD-3-Clause`).
