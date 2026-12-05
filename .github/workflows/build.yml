@@ -27,9 +27,7 @@ jobs:
         run: make
 
       - name: Package plugin artifact
-        run: |
-          cd build
-          zip -r KinFxVoicePro-macOS-arm64.zip KinFxVoicePro.plugin
+        run: ditto -c -k --sequesterRsrc --keepParent build/KinFxVoicePro.plugin build/KinFxVoicePro-macOS-arm64.zip
 
       - uses: actions/upload-artifact@v4
         with:

@@ -55,14 +55,14 @@ RNNOISE_OBJS := $(patsubst $(RNNOISE_DIR)/src/%.c,$(OBJ_DIR)/rnnoise_%.o,$(RNNOI
 
 .PHONY: all clean test install deps
 
+all: $(BUNDLE_DIR)
+
 deps:
 	@./scripts/setup_deps.sh
 
 $(OBS_SDK)/libobs/obs-module.h:
 	@echo "Missing $(OBS_SDK) headers/RNNoise sources. Run './scripts/setup_deps.sh' or 'make deps' first."
 	@exit 1
-
-all: $(BUNDLE_DIR)
 
 $(OBJ_DIR):
 	@mkdir -p $(OBJ_DIR)
