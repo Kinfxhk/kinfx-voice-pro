@@ -15,13 +15,26 @@ OBS_DECLARE_MODULE()
 #define CVP_DUCK_FILTER_ID "kinfx_bgm_duck_filter"
 #define CVP_MAX_INSTANCES 32
 
+typedef struct cvp_audio_format {
+    uint32_t sample_rate;
+    uint32_t channels;
+} cvp_audio_format_t;
+
+static cvp_audio_format_t current_audio_format(void)
+{
+    struct obs_audio_info info;
+    if (!obs_get_audio_info(&info))
+        return (cvp_audio_format_t){48000, 2};
+    uint32_t ch = get_audio_channels(info.speakers);
+    return (cvp_audio_format_t){info.samples_per_sec ? info.samples_per_sec : 48000, ch ? ch : 2};
+}
+
 typedef struct cvp_instance {
     uint64_t id;
     obs_source_t *context;
     cvp_dsp_t *dsp;
     pthread_mutex_t dsp_lock;
-    uint32_t sample_rate;
-    uint32_t channels;
+    _Atomic(cvp_audio_format_t) format;
     char parent_name[128];
     char filter_name[128];
 } cvp_instance_t;
@@ -200,11 +213,9 @@ static void *cvp_create(obs_data_t *settings, obs_source_t *source)
     inst->context = source;
     inst->id = __sync_fetch_and_add(&g_next_id, 1);
 
-    uint32_t sr = audio_output_get_sample_rate(obs_get_audio());
-    uint32_t ch = (uint32_t)audio_output_get_channels(obs_get_audio());
-    inst->sample_rate = sr > 0 ? sr : 48000;
-    inst->channels = ch > 0 ? ch : 2;
-    inst->dsp = cvp_dsp_create(inst->sample_rate, inst->channels);
+    cvp_audio_format_t fmt = current_audio_format();
+    atomic_init(&inst->format, fmt);
+    inst->dsp = cvp_dsp_create(fmt.sample_rate, fmt.channels);
 
     const char *fname = obs_source_get_name(source);
     snprintf(inst->filter_name, sizeof(inst->filter_name), "%s", fname ? fname : "KinFx Voice Pro");
@@ -253,10 +264,7 @@ static struct obs_audio_data *cvp_filter_audio(void *data, struct obs_audio_data
     if (!inst || !audio || audio->frames == 0)
         return audio;
 
-    uint32_t sr = audio_output_get_sample_rate(obs_get_audio());
-    uint32_t ch = (uint32_t)audio_output_get_channels(obs_get_audio());
-    if (sr == 0) sr = 48000;
-    if (ch == 0) ch = 2;
+    cvp_audio_format_t fmt = current_audio_format();
 
     obs_source_t *parent = obs_filter_get_parent(inst->context);
     const char *pname = parent ? obs_source_get_name(parent) : NULL;
@@ -265,13 +273,13 @@ static struct obs_audio_data *cvp_filter_audio(void *data, struct obs_audio_data
     if (pname && *pname && strcmp(inst->parent_name, pname) != 0) {
         snprintf(inst->parent_name, sizeof(inst->parent_name), "%s", pname);
     }
-    if (sr != inst->sample_rate || ch != inst->channels) {
-        inst->sample_rate = sr;
-        inst->channels = ch;
-        cvp_dsp_configure(inst->dsp, sr, ch);
+    cvp_audio_format_t prev = atomic_load_explicit(&inst->format, memory_order_relaxed);
+    if (fmt.sample_rate != prev.sample_rate || fmt.channels != prev.channels) {
+        cvp_dsp_configure(inst->dsp, fmt.sample_rate, fmt.channels);
+        atomic_store_explicit(&inst->format, fmt, memory_order_relaxed);
     }
     float *planes[CVP_MAX_CHANNELS];
-    uint32_t active_ch = ch > CVP_MAX_CHANNELS ? CVP_MAX_CHANNELS : ch;
+    uint32_t active_ch = fmt.channels > CVP_MAX_CHANNELS ? CVP_MAX_CHANNELS : fmt.channels;
     for (uint32_t i = 0; i < active_ch; i++) {
         planes[i] = (float *)audio->data[i];
     }
@@ -432,8 +440,7 @@ static void *duck_create(obs_data_t *s, obs_source_t *source)
     cvp_duck_instance_t *d = (cvp_duck_instance_t *)calloc(1, sizeof(cvp_duck_instance_t));
     if (!d) return NULL;
     pthread_mutex_init(&d->lock, NULL);
-    uint32_t sr = audio_output_get_sample_rate(obs_get_audio());
-    d->dsp = cvp_duck_create(sr > 0 ? sr : 48000);
+    d->dsp = cvp_duck_create(current_audio_format().sample_rate);
     duck_update(d, s);
     return d;
 }
@@ -455,16 +462,15 @@ static struct obs_audio_data *duck_filter_audio(void *data, struct obs_audio_dat
     cvp_duck_instance_t *d = (cvp_duck_instance_t *)data;
     if (!d || !audio || audio->frames == 0)
         return audio;
-    uint32_t sr = audio_output_get_sample_rate(obs_get_audio());
-    uint32_t ch = (uint32_t)audio_output_get_channels(obs_get_audio());
-    if (ch == 0) ch = 2;
+    cvp_audio_format_t fmt = current_audio_format();
+    uint32_t ch = fmt.channels;
     if (ch > CVP_MAX_CHANNELS) ch = CVP_MAX_CHANNELS;
 
     float *planes[CVP_MAX_CHANNELS];
     for (uint32_t i = 0; i < ch; i++) planes[i] = (float *)audio->data[i];
 
     pthread_mutex_lock(&d->lock);
-    cvp_duck_configure(d->dsp, sr > 0 ? sr : 48000);
+    cvp_duck_configure(d->dsp, fmt.sample_rate);
     cvp_duck_process(d->dsp, planes, ch, audio->frames);
     pthread_mutex_unlock(&d->lock);
     return audio;
@@ -594,8 +600,9 @@ bool cvp_bridge_get_telemetry(uint64_t inst_id, cvp_telemetry_snapshot_t *out_sn
     out_snap->processed_frames = atomic_load_explicit(&t->processed_frames, memory_order_relaxed);
     out_snap->apple_ai_ready = atomic_load_explicit(&t->apple_ai_ready, memory_order_relaxed);
     out_snap->voice_ducking_active = cvp_shared_voice_is_speaking();
-    out_snap->sample_rate = inst->sample_rate;
-    out_snap->channels = inst->channels;
+    cvp_audio_format_t fmt = atomic_load_explicit(&inst->format, memory_order_relaxed);
+    out_snap->sample_rate = fmt.sample_rate;
+    out_snap->channels = fmt.channels;
 
     uint32_t widx = atomic_load_explicit(&t->scope_write_idx, memory_order_acquire);
     for (int i = 0; i < CVP_SCOPE_POINTS; i++) {

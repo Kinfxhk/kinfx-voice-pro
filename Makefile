@@ -53,7 +53,7 @@ OBS_PLUGINS := $(HOME)/Library/Application Support/obs-studio/plugins
 
 RNNOISE_OBJS := $(patsubst $(RNNOISE_DIR)/src/%.c,$(OBJ_DIR)/rnnoise_%.o,$(RNNOISE_SRCS))
 
-.PHONY: all clean test install deps
+.PHONY: all clean test test-obs install deps
 
 all: $(BUNDLE_DIR)
 
@@ -94,6 +94,12 @@ $(BUILD_DIR)/test_dsp: $(RNNOISE_OBJS) $(OBJ_DIR)/apple_ai.o $(OBJ_DIR)/dsp_engi
 
 test: $(BUILD_DIR)/test_dsp
 	./$(BUILD_DIR)/test_dsp
+
+$(BUILD_DIR)/test_obs: $(RNNOISE_OBJS) $(OBJ_DIR)/apple_ai.o $(OBJ_DIR)/dsp_engine.o $(OBJ_DIR)/panel_ui.o src/obs_plugin.c tests/test_obs.c
+	$(CXX) $(CFLAGS) -std=c11 -x c tests/test_obs.c -x none $(filter %.o,$^) $(filter-out -bundle,$(LDFLAGS)) -o $@
+
+test-obs: $(BUILD_DIR)/test_obs
+	./$(BUILD_DIR)/test_obs
 
 install: all
 	@mkdir -p "$(OBS_PLUGINS)"

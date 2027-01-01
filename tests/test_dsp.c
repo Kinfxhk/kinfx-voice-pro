@@ -5,6 +5,7 @@
 #include <stdatomic.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 
 static float rms_db(const float *buf, int n)
 {
@@ -182,8 +183,112 @@ static void test_silence_freeze_and_rnnoise_44100_resampler(void)
     cvp_dsp_destroy(dsp);
 }
 
+static void test_bypass_preserves_stereo_and_other_voice(void)
+{
+    cvp_dsp_t *voice = cvp_dsp_create(48000, 1);
+    cvp_dsp_t *other = cvp_dsp_create(48000, 2);
+    assert(voice && other);
+    cvp_params_t p = {.agc_gate_db = -48.0f};
+    cvp_dsp_set_params(voice, &p);
+    float l[] = {0.25f}, r[] = {-0.5f};
+    float *planes[] = {l, r};
+    cvp_dsp_process(voice, planes, 1);
+    assert(cvp_shared_voice_is_speaking());
+
+    p.bypass = true;
+    p.input_gain_db = 12.0f;
+    for (int mode = CVP_INPUT_STEREO; mode <= CVP_INPUT_MONO_SUM; mode++) {
+        p.input_mode = mode;
+        cvp_dsp_set_params(other, &p);
+        cvp_dsp_process(other, planes, 1);
+        assert(l[0] == 0.25f && r[0] == -0.5f);
+        assert(cvp_shared_voice_is_speaking());
+    }
+    assert(atomic_load(&cvp_dsp_telemetry(other)->processed_frames) == 4);
+    cvp_dsp_destroy(other);
+    cvp_dsp_destroy(voice);
+}
+
+static void test_nonfinite_recovery(void)
+{
+    cvp_dsp_t *dsp = cvp_dsp_create(48000, 1);
+    assert(dsp);
+    cvp_params_t p;
+    cvp_params_default(&p);
+    p.denoise_enabled = false;
+    p.limiter_release_ms = NAN;
+    cvp_dsp_set_params(dsp, &p);
+    cvp_dsp_get_params(dsp, &p);
+    assert(isfinite(p.limiter_release_ms));
+    float buf[512] = {NAN, INFINITY, -INFINITY};
+    float *planes[] = {buf};
+    p.bypass = true;
+    cvp_dsp_set_params(dsp, &p);
+    cvp_dsp_process(dsp, planes, 512);
+    assert(isnan(buf[0]) && isinf(buf[1]) && isinf(buf[2]));
+    assert(isfinite(atomic_load(&cvp_dsp_telemetry(dsp)->input_peak_db)));
+    p.bypass = false;
+    cvp_dsp_set_params(dsp, &p);
+    for (int b = 0; b < 3; b++) {
+        cvp_dsp_process(dsp, planes, 512);
+        for (int i = 0; i < 512; i++)
+            assert(isfinite(buf[i]));
+        assert(isfinite(atomic_load(&cvp_dsp_telemetry(dsp)->input_peak_db)));
+        if (b > 0) assert(peak_lin(buf, 512) > 0.01f);
+        memset(buf, 0, sizeof(buf));
+        buf[0] = 0.25f;
+    }
+    cvp_dsp_destroy(dsp);
+}
+
+static void run_rnnoise(float *buf, int n, int block, uint32_t rate, float mix)
+{
+    cvp_dsp_t *dsp = cvp_dsp_create(rate, 1);
+    assert(dsp);
+    cvp_params_t p = {.denoise_enabled = true, .ai_engine = CVP_AI_RNNOISE, .denoise_mix = mix};
+    cvp_dsp_set_params(dsp, &p);
+    for (int i = 0; i < n; i += block) {
+        float *plane = buf + i;
+        cvp_dsp_process(dsp, &plane, n - i < block ? n - i : block);
+    }
+    cvp_dsp_destroy(dsp);
+}
+
+static void test_rnnoise_timing(void)
+{
+    enum { N = 4096 };
+    float full[N] = {1.0f}, split[N] = {1.0f};
+    run_rnnoise(full, N, N, 48000, 1.0f);
+    run_rnnoise(split, N, N, 48000, 0.5f);
+    /* One frame of buffering plus one frame of RNNoise overlap. */
+    for (int i = 0; i < N; i++) {
+        float dry = (i == 2 * CVP_RNNOISE_FRAME) ? 1.0f : 0.0f;
+        assert(fabsf(split[i] - 0.5f * (dry + full[i])) < 1e-6f);
+    }
+    /* Neither half of a 96 kHz input pair should be discarded. */
+    for (int i = 0; i < 2; i++) {
+        memset(full, 0, sizeof(full));
+        full[i] = 1.0f;
+        run_rnnoise(full, N, 127, 96000, 0.5f);
+        assert(peak_lin(full, N) > 0.1f);
+    }
+    const uint32_t rates[] = {44100, 96000};
+    for (int r = 0; r < 2; r++) {
+        for (int i = 0; i < N; i++)
+            full[i] = split[i] = 0.5f * cosf(0.04f * i);
+        run_rnnoise(full, N, N, rates[r], 0.75f);
+        run_rnnoise(split, N, 1, rates[r], 0.75f);
+        assert(peak_lin(split, N) > 0.01f);
+        for (int i = 0; i < N; i++)
+            assert(fabsf(full[i] - split[i]) < 1e-6f);
+    }
+}
+
 int main(void)
 {
+    test_bypass_preserves_stereo_and_other_voice();
+    test_nonfinite_recovery();
+    test_rnnoise_timing();
     test_soft_voice_auto_boost_and_limiter_ceiling();
     test_apple_neural_engine_and_id14_ch1_and_ducking();
     test_silence_freeze_and_rnnoise_44100_resampler();
