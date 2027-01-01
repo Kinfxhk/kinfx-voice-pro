@@ -11,7 +11,6 @@ extern "C" {
 #define CVP_MAX_CHANNELS 8
 #define CVP_RNNOISE_FRAME 480
 #define CVP_LOOKAHEAD_MAX 256
-#define CVP_RESAMP_BUF_MAX 8192
 #define CVP_SCOPE_POINTS 120
 
 typedef enum cvp_input_mode {

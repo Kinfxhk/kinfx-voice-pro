@@ -4,6 +4,7 @@
 
 #include <Accelerate/Accelerate.h>
 #include <math.h>
+#include <pthread.h>
 #include <stdatomic.h>
 #include <stdlib.h>
 #include <string.h>
@@ -15,6 +16,7 @@
 
 static inline float clampf(float x, float lo, float hi)
 {
+    if (isnan(x)) x = 0.0f;
     return x < lo ? lo : (x > hi ? hi : x);
 }
 
@@ -35,16 +37,13 @@ static uint64_t monotonic_ns(void)
     return (uint64_t)ts.tv_sec * 1000000000ULL + (uint64_t)ts.tv_nsec;
 }
 
-static _Atomic bool g_bus_voice_active = false;
 static _Atomic uint64_t g_bus_last_active_ns = 0;
 
 bool cvp_shared_voice_is_speaking(void)
 {
-    if (!atomic_load_explicit(&g_bus_voice_active, memory_order_relaxed))
-        return false;
     uint64_t last = atomic_load_explicit(&g_bus_last_active_ns, memory_order_relaxed);
     uint64_t now = monotonic_ns();
-    return (now >= last) && ((now - last) < 400000000ULL);
+    return last != 0 && (now >= last) && ((now - last) < 400000000ULL);
 }
 
 typedef struct biquad {
@@ -182,9 +181,10 @@ struct cvp_dsp {
 
     rnnoise_chan_state_t rnn[CVP_MAX_CHANNELS];
     cvp_apple_ai_t *apple_ai;
-    float resamp_pos;
+    uint32_t resamp_pos;
     float resamp_last_in[CVP_MAX_CHANNELS];
-    float resamp_48k_buf[CVP_MAX_CHANNELS][CVP_RESAMP_BUF_MAX];
+    float resamp_prev_out[CVP_MAX_CHANNELS];
+    float resamp_last_out[CVP_MAX_CHANNELS];
 
     float gate_env;
     float gate_gain;
@@ -314,6 +314,16 @@ static void refresh_filter_coeffs(cvp_dsp_t *dsp)
     }
 }
 
+/* The bundled RNNoise lazily allocates shared FFT tables on its first frame. */
+static void warm_up_rnnoise(void)
+{
+    DenoiseState *st = rnnoise_create(NULL);
+    if (!st) return;
+    float silence[CVP_RNNOISE_FRAME] = {0}, out[CVP_RNNOISE_FRAME];
+    rnnoise_process_frame(st, out, silence);
+    rnnoise_destroy(st);
+}
+
 cvp_dsp_t *cvp_dsp_create(uint32_t sample_rate, uint32_t channels)
 {
     cvp_dsp_t *dsp = (cvp_dsp_t *)calloc(1, sizeof(cvp_dsp_t));
@@ -321,6 +331,8 @@ cvp_dsp_t *cvp_dsp_create(uint32_t sample_rate, uint32_t channels)
         return NULL;
 
     cvp_params_default(&dsp->params);
+    static pthread_once_t once = PTHREAD_ONCE_INIT;
+    pthread_once(&once, warm_up_rnnoise);
     for (uint32_t c = 0; c < CVP_MAX_CHANNELS; c++) {
         dsp->rnn[c].st = rnnoise_create(NULL);
     }
@@ -348,6 +360,14 @@ void cvp_dsp_destroy(cvp_dsp_t *dsp)
     free(dsp);
 }
 
+static void reset_resampler(cvp_dsp_t *dsp)
+{
+    dsp->resamp_pos = 0;
+    memset(dsp->resamp_last_in, 0, sizeof(dsp->resamp_last_in));
+    memset(dsp->resamp_prev_out, 0, sizeof(dsp->resamp_prev_out));
+    memset(dsp->resamp_last_out, 0, sizeof(dsp->resamp_last_out));
+}
+
 void cvp_dsp_reset(cvp_dsp_t *dsp)
 {
     if (!dsp)
@@ -368,13 +388,12 @@ void cvp_dsp_reset(cvp_dsp_t *dsp)
         memset(dsp->rnn[c].out_ring, 0, sizeof(dsp->rnn[c].out_ring));
         dsp->rnn[c].ring_pos = 0;
         dsp->rnn[c].last_vad = 0.0f;
-        dsp->resamp_last_in[c] = 0.0f;
         memset(dsp->lim.delay_buf[c], 0, sizeof(dsp->lim.delay_buf[c]));
         dsp->lim.prev_sample[c] = 0.0f;
     }
     if (dsp->apple_ai)
         cvp_apple_ai_reset(dsp->apple_ai);
-    dsp->resamp_pos = 0.0f;
+    reset_resampler(dsp);
     dsp->gate_env = 0.0f;
     dsp->gate_gain = 1.0f;
     dsp->gate_hold_samples = 0;
@@ -412,6 +431,8 @@ void cvp_dsp_configure(cvp_dsp_t *dsp, uint32_t sample_rate, uint32_t channels)
 {
     if (!dsp)
         return;
+    if (dsp->sample_rate != sample_rate || dsp->channels != channels)
+        reset_resampler(dsp);
     dsp->sample_rate = sample_rate > 0 ? sample_rate : 48000;
     dsp->channels = channels > 0 ? (channels > CVP_MAX_CHANNELS ? CVP_MAX_CHANNELS : channels) : 1;
     int la = (int)(0.003f * (float)dsp->sample_rate);
@@ -473,8 +494,9 @@ static float rnnoise_step_48k(rnnoise_chan_state_t *rc, float x, float mix)
 {
     const float out_sample = rc->out_ring[rc->ring_pos];
     const float dry_sample = rc->dry_ring[rc->ring_pos];
+    /* RNNoise overlap-add delays the wet signal by one more frame. */
+    rc->dry_ring[rc->ring_pos] = rc->st ? rc->in_ring[rc->ring_pos] / 32767.0f : x;
     rc->in_ring[rc->ring_pos] = x * 32767.0f;
-    rc->dry_ring[rc->ring_pos] = x;
     rc->ring_pos++;
 
     if (rc->ring_pos >= CVP_RNNOISE_FRAME) {
@@ -496,8 +518,8 @@ static float rnnoise_step_48k(rnnoise_chan_state_t *rc, float x, float mix)
 static float run_rnnoise_block(cvp_dsp_t *dsp, float *const *samples, uint32_t num_frames, float mix)
 {
     const uint32_t ch_count = dsp->channels;
-    const float sr = (float)dsp->sample_rate;
-    if (dsp->sample_rate == 48000) {
+    const uint32_t sr = dsp->sample_rate;
+    if (sr == 48000) {
         for (uint32_t i = 0; i < num_frames; i++) {
             for (uint32_t c = 0; c < ch_count; c++) {
                 if (samples[c]) {
@@ -506,55 +528,34 @@ static float run_rnnoise_block(cvp_dsp_t *dsp, float *const *samples, uint32_t n
             }
         }
     } else {
-        const float ratio = 48000.0f / sr;
-        uint32_t offset = 0;
-        while (offset < num_frames) {
-            uint32_t chunk = num_frames - offset;
-            if ((uint32_t)((float)chunk * ratio) + 8 >= CVP_RESAMP_BUF_MAX) {
-                chunk = (uint32_t)((float)(CVP_RESAMP_BUF_MAX - 16) / ratio);
-            }
-            float phase = dsp->resamp_pos;
-            uint32_t n48 = 0;
-            for (uint32_t i = 0; i < chunk; i++) {
+        /* Carry both interpolation histories across callbacks. Each input
+         * sample advances 48000 ticks, each RNNoise sample consumes sr. */
+        uint64_t phase = dsp->resamp_pos;
+        for (uint32_t i = 0; i < num_frames; i++) {
+            phase += 48000;
+            while (phase >= sr) {
+                phase -= sr;
+                /* For exact 2:1 decimation average both samples in each pair. */
+                float frac = sr == 96000 ? 0.5f : 1.0f - (float)phase / 48000.0f;
                 for (uint32_t c = 0; c < ch_count; c++) {
                     float prev = dsp->resamp_last_in[c];
-                    float curr = samples[c] ? samples[c][offset + i] : 0.0f;
-                    float local_p = phase;
-                    uint32_t k48 = n48;
-                    while (local_p < 1.0f && k48 < CVP_RESAMP_BUF_MAX) {
-                        float s48 = prev + (curr - prev) * clampf(local_p, 0.0f, 1.0f);
-                        dsp->resamp_48k_buf[c][k48] = rnnoise_step_48k(&dsp->rnn[c], s48, mix);
-                        local_p += (1.0f / ratio);
-                        k48++;
-                    }
-                }
-                while (phase < 1.0f && n48 < CVP_RESAMP_BUF_MAX) {
-                    phase += (1.0f / ratio);
-                    n48++;
-                }
-                phase -= 1.0f;
-                for (uint32_t c = 0; c < ch_count; c++) {
-                    if (samples[c]) dsp->resamp_last_in[c] = samples[c][offset + i];
+                    float curr = samples[c] ? samples[c][i] : 0.0f;
+                    float x = prev + (curr - prev) * frac;
+                    dsp->resamp_prev_out[c] = dsp->resamp_last_out[c];
+                    dsp->resamp_last_out[c] = rnnoise_step_48k(&dsp->rnn[c], x, mix);
                 }
             }
-            dsp->resamp_pos = phase;
-            if (n48 > 0) {
-                for (uint32_t i = 0; i < chunk; i++) {
-                    float f_idx = ((float)i / (float)chunk) * (float)(n48 - 1);
-                    uint32_t idx0 = (uint32_t)f_idx;
-                    uint32_t idx1 = idx0 + 1 < n48 ? idx0 + 1 : idx0;
-                    float frac = f_idx - (float)idx0;
-                    for (uint32_t c = 0; c < ch_count; c++) {
-                        if (samples[c]) {
-                            float y0 = dsp->resamp_48k_buf[c][idx0];
-                            float y1 = dsp->resamp_48k_buf[c][idx1];
-                            samples[c][offset + i] = y0 + (y1 - y0) * frac;
-                        }
-                    }
+            /* Interpolate one 48 kHz sample behind, even on ticks with no new output. */
+            float frac = (float)phase / (float)sr;
+            for (uint32_t c = 0; c < ch_count; c++) {
+                dsp->resamp_last_in[c] = samples[c] ? samples[c][i] : 0.0f;
+                if (samples[c]) {
+                    float prev = dsp->resamp_prev_out[c];
+                    samples[c][i] = prev + (dsp->resamp_last_out[c] - prev) * frac;
                 }
             }
-            offset += chunk;
         }
+        dsp->resamp_pos = (uint32_t)phase;
     }
     float vad_sum = 0.0f;
     for (uint32_t c = 0; c < ch_count; c++) {
@@ -591,7 +592,17 @@ void cvp_dsp_process(cvp_dsp_t *dsp, float *const *samples, uint32_t num_frames)
     const float sr = (float)dsp->sample_rate;
     const cvp_params_t p = dsp->params;
 
-    if (ch_count >= 2 && samples[0] && samples[1]) {
+    /* Keep invalid input out of recursive filters and the denoisers. */
+    if (!p.bypass) {
+        for (uint32_t c = 0; c < ch_count; c++) {
+            float *buf = samples[c];
+            if (!buf) continue;
+            for (uint32_t i = 0; i < num_frames; i++)
+                if (!isfinite(buf[i])) buf[i] = 0.0f;
+        }
+    }
+
+    if (!p.bypass && ch_count >= 2 && samples[0] && samples[1]) {
         if (p.input_mode == CVP_INPUT_CH1_DUAL) {
             memcpy(samples[1], samples[0], num_frames * sizeof(float));
         } else if (p.input_mode == CVP_INPUT_CH2_DUAL) {
@@ -616,7 +627,7 @@ void cvp_dsp_process(cvp_dsp_t *dsp, float *const *samples, uint32_t num_frames)
         if (!samples[c]) continue;
         float ch_pk = 0.0f;
         vDSP_maxmgv(samples[c], 1, &ch_pk, num_frames);
-        if (ch_pk > block_in_peak) block_in_peak = ch_pk;
+        if (isfinite(ch_pk) && ch_pk > block_in_peak) block_in_peak = ch_pk;
     }
     const float in_db_inst = lin_to_db(block_in_peak);
     dsp->meter_in_peak = (in_db_inst > dsp->meter_in_peak)
@@ -633,7 +644,6 @@ void cvp_dsp_process(cvp_dsp_t *dsp, float *const *samples, uint32_t num_frames)
         atomic_store_explicit(&dsp->telemetry.agc_gain_db, 0.0f, memory_order_relaxed);
         atomic_store_explicit(&dsp->telemetry.limiter_gr_db, 0.0f, memory_order_relaxed);
         atomic_fetch_add_explicit(&dsp->telemetry.processed_frames, num_frames, memory_order_relaxed);
-        atomic_store_explicit(&g_bus_voice_active, false, memory_order_relaxed);
         return;
     }
 
@@ -862,11 +872,9 @@ void cvp_dsp_process(cvp_dsp_t *dsp, float *const *samples, uint32_t num_frames)
     atomic_store_explicit(&dsp->telemetry.limiter_gr_db, dsp->meter_gr_db, memory_order_relaxed);
     atomic_fetch_add_explicit(&dsp->telemetry.processed_frames, num_frames, memory_order_relaxed);
 
+    /* A silent or bypassed source must not cancel another source's speech. */
     if (block_voice_active) {
         atomic_store_explicit(&g_bus_last_active_ns, monotonic_ns(), memory_order_relaxed);
-        atomic_store_explicit(&g_bus_voice_active, true, memory_order_relaxed);
-    } else if (dsp->gate_gain < 0.1f) {
-        atomic_store_explicit(&g_bus_voice_active, false, memory_order_relaxed);
     }
 }
 
