@@ -45,6 +45,19 @@ int main(void)
     assert(cvp_bridge_get_telemetry(0, &snap));
     assert(snap.sample_rate == 44100 && snap.channels == 1 && snap.processed_frames == 512);
 
+    cvp_params_t p, out;
+    assert(cvp_bridge_get_params(inst->id, &p));
+    p.input_mode = CVP_INPUT_CH2_DUAL;
+    p.input_gain_db = 6.0f;
+    assert(cvp_bridge_apply_params(inst->id, &p));
+    assert(cvp_bridge_apply_preset(inst->id, 1));
+    assert(cvp_bridge_get_params(inst->id, &out));
+    assert(out.input_mode == CVP_INPUT_CH2_DUAL && out.input_gain_db == 6.0f);
+    assert(out.agc_max_boost_db == 20.0f && !out.bypass);
+    assert(cvp_bridge_apply_preset(inst->id, 4));
+    assert(cvp_bridge_get_params(inst->id, &out));
+    assert(out.bypass && out.agc_max_boost_db == 20.0f && out.input_mode == CVP_INPUT_CH2_DUAL);
+
     obs_source_release(voice);
     obs_source_release(duck);
     obs_shutdown();

@@ -417,6 +417,7 @@ static NSStackView *addPopupRowToStack(NSStackView *stack, NSString *labelText, 
 @property (nonatomic, assign) cvp_params_t slotAParams;
 @property (nonatomic, assign) cvp_params_t slotBParams;
 @property (nonatomic, assign) BOOL slotBInitialized;
+@property (nonatomic, assign) uint64_t abOwnerID;
 
 /* Header */
 @property (nonatomic, strong) NSPopUpButton *instancePopup;
@@ -1108,6 +1109,15 @@ static CVPPanelController *g_panel = nil;
         cvp_params_default(&p);
     }
 
+    if (self.abOwnerID != self.selectedInstanceID) {
+        /* A/B slots describe one filter; never carry them over to another. */
+        self.abOwnerID = self.selectedInstanceID;
+        self.activeABSlot = 0;
+        self.slotBInitialized = NO;
+        self.slotBParams = p;
+        self.abSegment.selectedSegment = 0;
+    }
+
     if (self.activeABSlot == 0) self.slotAParams = p;
     else self.slotBParams = p;
 
@@ -1141,12 +1151,12 @@ static CVPPanelController *g_panel = nil;
     self.limCeilingSlider.doubleValue = p.limiter_ceiling_db;
     self.limReleaseSlider.doubleValue = p.limiter_release_ms;
 
-    self.qDenoiseSlider.doubleValue = p.denoise_mix * 100.0;
+    self.qDenoiseSlider.doubleValue = p.denoise_enabled ? p.denoise_mix * 100.0 : 0.0;
     self.qEngineSegment.selectedSegment = MAX(0, MIN(2, p.ai_engine));
     self.qTargetSlider.doubleValue = p.agc_target_db;
     self.qCeilingSlider.doubleValue = p.limiter_ceiling_db;
     self.qCh1MonoCheck.state = (p.input_mode == CVP_INPUT_CH1_DUAL) ? NSControlStateValueOn : NSControlStateValueOff;
-    self.qCantoPolishCheck.state = (p.deesser_enabled && p.eq_presence_db > 0.5f) ? NSControlStateValueOn : NSControlStateValueOff;
+    self.qCantoPolishCheck.state = (p.deesser_enabled && p.eq_presence_db >= 0.5f) ? NSControlStateValueOn : NSControlStateValueOff;
 
     self.meterView.aiEngine = p.ai_engine;
     self.meterView.targetLUFS = p.agc_target_db;
@@ -1175,7 +1185,7 @@ static CVPPanelController *g_panel = nil;
     self.limCeilingLabel.stringValue = [NSString stringWithFormat:@"%.1f dBTP", p->limiter_ceiling_db];
     self.limReleaseLabel.stringValue = [NSString stringWithFormat:@"%.0f ms", p->limiter_release_ms];
 
-    self.qDenoiseVal.stringValue = [NSString stringWithFormat:@"%.0f%%", p->denoise_mix * 100.0f];
+    self.qDenoiseVal.stringValue = [NSString stringWithFormat:@"%.0f%%", p->denoise_enabled ? p->denoise_mix * 100.0f : 0.0f];
     self.qTargetVal.stringValue = [NSString stringWithFormat:@"%.1f LUFS", p->agc_target_db];
     self.qCeilingVal.stringValue = [NSString stringWithFormat:@"%.1f dBTP", p->limiter_ceiling_db];
 }
@@ -1197,6 +1207,10 @@ static CVPPanelController *g_panel = nil;
 - (void)onABChanged:(id)sender
 {
     (void)sender;
+    if (self.selectedInstanceID == 0) {
+        self.abSegment.selectedSegment = self.activeABSlot;
+        return;
+    }
     NSInteger nextSlot = self.abSegment.selectedSegment;
     if (nextSlot == self.activeABSlot) return;
 
@@ -1360,31 +1374,38 @@ static CVPPanelController *g_panel = nil;
 
 - (void)onQuickParamChanged:(id)sender
 {
-    (void)sender;
     if (self.suppressCallbacks || self.selectedInstanceID == 0) return;
 
     cvp_params_t p;
-    if (!cvp_bridge_get_params(self.selectedInstanceID, &p)) cvp_params_default(&p);
+    if (!cvp_bridge_get_params(self.selectedInstanceID, &p)) return;
 
-    p.ai_engine = (int)self.qEngineSegment.selectedSegment;
-    p.denoise_mix = (float)(round(self.qDenoiseSlider.doubleValue) / 100.0);
-    p.denoise_enabled = (p.denoise_mix > 0.01f);
-    p.agc_enabled = YES;
-    p.agc_target_db = (float)(round(self.qTargetSlider.doubleValue * 2.0) / 2.0);
-    p.limiter_enabled = YES;
-    p.limiter_ceiling_db = (float)(round(self.qCeilingSlider.doubleValue * 10.0) / 10.0);
-    p.input_mode = (self.qCh1MonoCheck.state == NSControlStateValueOn) ? CVP_INPUT_CH1_DUAL : CVP_INPUT_STEREO;
-
-    BOOL cantoOn = (self.qCantoPolishCheck.state == NSControlStateValueOn);
-    p.deesser_enabled = cantoOn;
-    if (cantoOn && p.eq_presence_db < 0.5f) {
-        p.eq_warmth_db = 1.5f;
-        p.eq_mud_db = -2.0f;
-        p.eq_presence_db = 2.0f;
-    } else if (!cantoOn) {
-        p.eq_warmth_db = 0.0f;
-        p.eq_mud_db = 0.0f;
-        p.eq_presence_db = 0.0f;
+    /* Only touch what this control owns, so Pro Rack tuning survives. */
+    if (sender == self.qEngineSegment) {
+        p.ai_engine = (int)self.qEngineSegment.selectedSegment;
+        p.denoise_enabled = (p.denoise_mix > 0.01f);
+    } else if (sender == self.qDenoiseSlider) {
+        p.denoise_mix = (float)(round(self.qDenoiseSlider.doubleValue) / 100.0);
+        p.denoise_enabled = (p.denoise_mix > 0.01f);
+    } else if (sender == self.qTargetSlider) {
+        p.agc_enabled = YES;
+        p.agc_target_db = (float)(round(self.qTargetSlider.doubleValue * 2.0) / 2.0);
+    } else if (sender == self.qCeilingSlider) {
+        p.limiter_enabled = YES;
+        p.limiter_ceiling_db = (float)(round(self.qCeilingSlider.doubleValue * 10.0) / 10.0);
+    } else if (sender == self.qCh1MonoCheck) {
+        p.input_mode = (self.qCh1MonoCheck.state == NSControlStateValueOn) ? CVP_INPUT_CH1_DUAL : CVP_INPUT_STEREO;
+    } else if (sender == self.qCantoPolishCheck) {
+        BOOL cantoOn = (self.qCantoPolishCheck.state == NSControlStateValueOn);
+        p.deesser_enabled = cantoOn;
+        if (cantoOn && p.eq_presence_db < 0.5f) {
+            p.eq_warmth_db = 1.5f;
+            p.eq_mud_db = -2.0f;
+            p.eq_presence_db = 2.0f;
+        } else if (!cantoOn) {
+            p.eq_warmth_db = 0.0f;
+            p.eq_mud_db = 0.0f;
+            p.eq_presence_db = 0.0f;
+        }
     }
 
     [self applyAndPersistParams:&p];

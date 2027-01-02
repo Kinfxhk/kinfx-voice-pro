@@ -283,6 +283,9 @@ static struct obs_audio_data *cvp_filter_audio(void *data, struct obs_audio_data
     for (uint32_t i = 0; i < active_ch; i++) {
         planes[i] = (float *)audio->data[i];
     }
+    /* OBS keeps feeding filters while the source is muted. */
+    bool muted = parent && (obs_source_muted(parent) || obs_source_get_volume(parent) <= 0.0f);
+    cvp_dsp_set_voice_bus_muted(inst->dsp, muted);
     cvp_dsp_process(inst->dsp, planes, audio->frames);
     pthread_mutex_unlock(&inst->dsp_lock);
 
@@ -574,8 +577,18 @@ bool cvp_bridge_apply_params(uint64_t inst_id, const cvp_params_t *params)
 
 bool cvp_bridge_apply_preset(uint64_t inst_id, int preset_id)
 {
-    cvp_params_t p;
+    cvp_params_t cur, p;
+    if (!cvp_bridge_get_params(inst_id, &cur)) return false;
     cvp_params_preset(&p, preset_id);
+    if (p.bypass) {
+        /* Bypass is a comparison switch; keep the tuning underneath. */
+        p = cur;
+        p.bypass = true;
+    } else {
+        /* Routing and trim belong to the interface, not to the scene. */
+        p.input_mode = cur.input_mode;
+        p.input_gain_db = cur.input_gain_db;
+    }
     return cvp_bridge_apply_params(inst_id, &p);
 }
 
@@ -683,17 +696,12 @@ uint64_t cvp_bridge_attach_to_source(const char *source_name)
     }
 
     obs_source_filter_add(target, flt);
+    /* Registry slots are reused, so look up the instance just created. */
+    const cvp_instance_t *inst = (const cvp_instance_t *)obs_obj_get_data(flt);
+    uint64_t id = inst ? inst->id : 0;
     obs_source_release(flt);
     obs_source_release(target);
-
-    cvp_instance_info_t infos[CVP_MAX_INSTANCES];
-    size_t n = cvp_bridge_list_instances(infos, CVP_MAX_INSTANCES);
-    for (size_t i = n; i > 0; i--) {
-        if (strcmp(infos[i - 1].parent_name, source_name) == 0) {
-            return infos[i - 1].id;
-        }
-    }
-    return n > 0 ? infos[n - 1].id : 0;
+    return id;
 }
 
 bool cvp_bridge_attach_duck_to_source(const char *source_name, float depth_db)
