@@ -284,8 +284,71 @@ static void test_rnnoise_timing(void)
     }
 }
 
+static float voiced_sample(int n)
+{
+    float t = (float)n / 48000.0f;
+    float env = 0.6f + 0.4f * sinf(2.0f * 3.1415926f * 4.0f * t);
+    float s = 0.0f;
+    for (int h = 1; h <= 12; h++)
+        s += sinf(2.0f * 3.1415926f * 140.0f * (float)h * t) / (float)h;
+    return 0.15f * env * s;
+}
+
+static float peak_vad(uint32_t channels, uint32_t voiced)
+{
+    cvp_dsp_t *dsp = cvp_dsp_create(48000, channels);
+    assert(dsp);
+    cvp_params_t p = {.denoise_enabled = true, .ai_engine = CVP_AI_RNNOISE, .denoise_mix = 1.0f};
+    cvp_dsp_set_params(dsp, &p);
+    float buf[CVP_MAX_CHANNELS][480];
+    float *planes[CVP_MAX_CHANNELS];
+    for (uint32_t c = 0; c < channels; c++) planes[c] = buf[c];
+    float best = 0.0f;
+    for (int b = 0; b < 100; b++) {
+        for (uint32_t c = 0; c < channels; c++)
+            for (int i = 0; i < 480; i++)
+                buf[c][i] = c < voiced ? voiced_sample(b * 480 + i) : 0.0f;
+        cvp_dsp_process(dsp, planes, 480);
+        float v = atomic_load(&cvp_dsp_telemetry(dsp)->denoise_vad);
+        if (v > best) best = v;
+    }
+    cvp_dsp_destroy(dsp);
+    return best;
+}
+
+static void test_single_channel_voice_detection(void)
+{
+    float mono = peak_vad(1, 1);
+    float surround = peak_vad(6, 1);
+    printf("[test_single_channel_vad] mono=%.2f, one of six=%.2f\n", mono, surround);
+    assert(mono > 0.15f);
+    assert(surround >= mono - 1e-4f);
+}
+
+static void test_muted_source_skips_voice_bus(void)
+{
+    cvp_dsp_t *dsp = cvp_dsp_create(48000, 1);
+    assert(dsp);
+    cvp_params_t p = {.agc_gate_db = -48.0f};
+    cvp_dsp_set_params(dsp, &p);
+    float s = 0.25f;
+    float *planes[] = {&s};
+    assert(!cvp_shared_voice_is_speaking());
+    cvp_dsp_set_voice_bus_muted(dsp, true);
+    cvp_dsp_process(dsp, planes, 1);
+    assert(!cvp_shared_voice_is_speaking());
+    assert(atomic_load(&cvp_dsp_telemetry(dsp)->processed_frames) == 1);
+    cvp_dsp_set_voice_bus_muted(dsp, false);
+    s = 0.25f;
+    cvp_dsp_process(dsp, planes, 1);
+    assert(cvp_shared_voice_is_speaking());
+    cvp_dsp_destroy(dsp);
+}
+
 int main(void)
 {
+    test_muted_source_skips_voice_bus();
+    test_single_channel_voice_detection();
     test_bypass_preserves_stereo_and_other_voice();
     test_nonfinite_recovery();
     test_rnnoise_timing();

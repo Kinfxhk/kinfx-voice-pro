@@ -99,6 +99,8 @@ void cvp_dsp_get_params(const cvp_dsp_t *dsp, cvp_params_t *out_params);
 const cvp_telemetry_t *cvp_dsp_telemetry(const cvp_dsp_t *dsp);
 
 void cvp_dsp_process(cvp_dsp_t *dsp, float *const *samples, uint32_t num_frames);
+/* Keep processing, but stop this instance from triggering BGM ducking. */
+void cvp_dsp_set_voice_bus_muted(cvp_dsp_t *dsp, bool muted);
 
 /* Cross-source BGM Auto-Ducking companion DSP */
 typedef struct cvp_duck_params {

@@ -71,7 +71,7 @@
 | **Target / 處理目標** | Select which OBS mic/audio source instance to edit / 選擇要控制嘅麥克風實例 |
 | **+ Attach to Source / 加到音訊來源** | One-click attach `KinFx Voice Pro` filter to any OBS audio source / 一鍵將濾鏡加到現有音訊來源 |
 | **Quick \| Pro Rack / 簡易 \| 專業模式** | Switch between beginner 3-step view and 6-module studio console / 切換簡易或專業工作站 |
-| **A \| B** | Instant blind A/B comparison between two parameter snapshots / 即時切換兩組設定作對比 |
+| **A \| B** | Instant blind A/B comparison between two parameter snapshots of the selected filter (resets when you switch filters) / 即時切換同一濾鏡嘅兩組設定作對比（轉濾鏡後重設） |
 | **Pin / 置頂** | Keep floating panel above OBS and other windows / 保持視窗置頂 |
 | **Bypass** | Hardware-style clean bypass for instant raw vs processed comparison / 一鍵旁路比較原聲 |
 | **User Slot 1–3 + Save/Load** | Persist custom parameter presets to `~/Library/Application Support/KinFxVoicePro/user_presets.json` |
@@ -112,7 +112,7 @@ Audio In ─▶ [1. Routing & HPF] ─▶ [2. AI Denoise & Gate] ─▶ [3. 3-Ba
 
 #### 4. Dynamic De-Esser & BGM Auto-Ducking (`動態去齒音與背景音樂閃避`)
 - **Dynamic De-Esser** (`0%–100%`): Targets `5.5–8.5 kHz` sibilance spikes (`s` / `sh` / `ch` / Cantonese `c/s/z`) only when sibilant energy exceeds vocal body, keeping voice airy without lisping.
-- **+ Attach BGM Ducking to Track**: One-click adds the companion `KinFx BGM Auto-Ducking` filter to any Desktop Audio / Music track in OBS. Whenever you speak, BGM smoothly ducks by `-8 dB` (customizable `-1` to `-20 dB`, attack/release adjustable in OBS filter properties).
+- **+ Attach BGM Ducking to Track**: One-click adds the companion `KinFx BGM Auto-Ducking` filter to any Desktop Audio / Music track in OBS. Whenever you speak, BGM smoothly ducks by `-8 dB` (customizable `-1` to `-20 dB`, attack/release adjustable in OBS filter properties). A mic that is muted or at zero volume in OBS does not trigger ducking.
 
 #### 5. BS.1770 Silence-Freeze Auto Gain (`BS.1770 智能自動音量平衡`)
 - Measures true **ITU-R BS.1770-4** K-weighted loudness (`LUFS`).
@@ -131,11 +131,13 @@ Audio In ─▶ [1. Routing & HPF] ─▶ [2. AI Denoise & Gate] ─▶ [3. 3-Ba
 
 | Preset / 場景預設 | AI Engine | Denoise | Target LUFS | Boost / Cut | Ceiling | Best For / 適用場景 |
 | :--- | :--- | :---: | :---: | :---: | :---: | :--- |
-| **YouTube Vocal (Audient iD14)** | RNNoise / ANE | 85% | `-16.0 LUFS` | `+14 / -12 dB` | `-1.0 dBTP` | YouTube commentary, tutorials, studio desk mics |
+| **YouTube Vocal (Audient iD14)** | ANE (RNNoise fallback) | 85% | `-16.0 LUFS` | `+14 / -12 dB` | `-1.0 dBTP` | YouTube commentary, tutorials, studio desk mics |
 | **Quiet Late-Night (+20dB Dual AI)** | Hybrid (ANE + RNN) | 90% | `-14.5 LUFS` | `+20 / -12 dB` | `-1.0 dBTP` | Whispering/low voice late at night without background hiss |
-| **Live Stream Anti-Peak** | RNNoise | 75% | `-15.0 LUFS` | `+12 / -15 dB` | `-1.0 dBTP` | Gaming & reactive live streams with fast loudness control |
-| **Studio Podcast Warm Vocal** | RNNoise | 65% | `-16.0 LUFS` | `+10 / -10 dB` | `-1.5 dBTP` | Treated rooms, warm chesty presence (`+2.5 dB` @ 180 Hz) |
-| **Clean Bypass** | Off | 0% | Off | `0 dB` | Off | Unprocessed raw passthrough |
+| **Live Stream Anti-Peak** | RNNoise | 80% | `-15.0 LUFS` | `+10 / -16 dB` | `-1.5 dBTP` | Gaming & reactive live streams with fast loudness control |
+| **Studio Podcast Warm Vocal** | ANE (RNNoise fallback) | 78% | `-16.0 LUFS` | `+14 / -12 dB` | `-1.0 dBTP` | Treated rooms, warm chesty presence (`+3.5 dB` @ 180 Hz) |
+| **Clean Bypass** | Off | 0% | Off | `0 dB` | Off | Unprocessed raw passthrough; your current tuning is kept underneath |
+
+Scene presets keep your current **Route** and **Input Pre-Gain Trim** settings. / 套用場景預設時會保留現有嘅聲道路由同輸入增益。
 
 ---
 
@@ -167,6 +169,17 @@ Quit OBS completely (`⌘Q`) and reopen it, then open:
 - Or right-click your Mic source → **Filters** → **`+`** → **KinFx Voice Pro**
 
 > **Audient iD14 Sample Rate Tip:** macOS often defaults the iD14 to `44.1 kHz` while OBS defaults to `48 kHz`. KinFx Voice Pro automatically handles `44.1 kHz` / `48 kHz` / `96 kHz` dynamically, and you can enable **`Ch1 -> Dual Mono (iD14)`** in one click if your mic is only on Input 1.
+
+---
+
+## 🛠 Recent Fixes / 近期修正 (2027-01-03)
+
+- **Presets** keep input routing and pre-gain, and **Clean Bypass** no longer discards your tuning. / 預設保留聲道路由同輸入增益，原生直出唔會清走現有設定。
+- **Quick Mode** only changes the control you use, so Pro Rack tuning survives. The denoise slider shows 0% when denoise is off. / 簡易模式只改動你調校嗰一項，降噪關閉時滑桿顯示 0%。
+- **A/B comparison** resets when you switch to another filter. / 轉去另一個濾鏡時會重設 A/B 對比。
+- **BGM ducking** ignores a mic that is muted or at zero volume. / 咪高峰靜音或音量歸零時唔會觸發 BGM 閃避。
+- **Voice detection** follows the most active channel, which helps one-sided mics on stereo and surround layouts. / 語音偵測改跟最活躍嘅聲道，單邊咪喺立體聲同環繞聲設定下更可靠。
+- **+ Attach to Source** now selects the newly added filter. / 加入濾鏡後會自動揀中新加嗰個。
 
 ---
 

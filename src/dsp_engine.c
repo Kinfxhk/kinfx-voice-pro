@@ -168,6 +168,7 @@ struct cvp_dsp {
     uint32_t channels;
 
     cvp_params_t params;
+    bool voice_bus_muted;
     cvp_telemetry_t telemetry;
 
     biquad_t hpf[CVP_MAX_CHANNELS];
@@ -557,11 +558,13 @@ static float run_rnnoise_block(cvp_dsp_t *dsp, float *const *samples, uint32_t n
         }
         dsp->resamp_pos = (uint32_t)phase;
     }
-    float vad_sum = 0.0f;
+    /* A mic on a single channel of a stereo or surround layout must not be
+     * diluted by the silent channels around it. */
+    float vad_max = 0.0f;
     for (uint32_t c = 0; c < ch_count; c++) {
-        vad_sum += dsp->rnn[c].last_vad;
+        if (dsp->rnn[c].last_vad > vad_max) vad_max = dsp->rnn[c].last_vad;
     }
-    return vad_sum / (float)ch_count;
+    return vad_max;
 }
 
 static void push_scope_samples(cvp_dsp_t *dsp, float in_pk, float out_pk, uint32_t frames)
@@ -581,6 +584,11 @@ static void push_scope_samples(cvp_dsp_t *dsp, float in_pk, float out_pk, uint32
         dsp->scope_out_accum = 0.0f;
         dsp->scope_sample_accum = 0;
     }
+}
+
+void cvp_dsp_set_voice_bus_muted(cvp_dsp_t *dsp, bool muted)
+{
+    if (dsp) dsp->voice_bus_muted = muted;
 }
 
 void cvp_dsp_process(cvp_dsp_t *dsp, float *const *samples, uint32_t num_frames)
@@ -873,7 +881,7 @@ void cvp_dsp_process(cvp_dsp_t *dsp, float *const *samples, uint32_t num_frames)
     atomic_fetch_add_explicit(&dsp->telemetry.processed_frames, num_frames, memory_order_relaxed);
 
     /* A silent or bypassed source must not cancel another source's speech. */
-    if (block_voice_active) {
+    if (block_voice_active && !dsp->voice_bus_muted) {
         atomic_store_explicit(&g_bus_last_active_ns, monotonic_ns(), memory_order_relaxed);
     }
 }
