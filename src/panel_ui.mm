@@ -1382,7 +1382,6 @@ static CVPPanelController *g_panel = nil;
     /* Only touch what this control owns, so Pro Rack tuning survives. */
     if (sender == self.qEngineSegment) {
         p.ai_engine = (int)self.qEngineSegment.selectedSegment;
-        p.denoise_enabled = (p.denoise_mix > 0.01f);
     } else if (sender == self.qDenoiseSlider) {
         p.denoise_mix = (float)(round(self.qDenoiseSlider.doubleValue) / 100.0);
         p.denoise_enabled = (p.denoise_mix > 0.01f);
